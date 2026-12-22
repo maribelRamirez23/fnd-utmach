@@ -298,3 +298,255 @@ select('#copiar').addEventListener('click', async () => {
 });
 
 })();
+
+// Estadísticas opcionales para el portal de admisiones de FND.
+(() => {
+  'use strict';
+  const base = 'https://maribelramirez23.github.io/fnd-utmach/';
+  if (location.origin !== new URL(base).origin ||
+      !['/fnd-utmach/', '/fnd-utmach/index.html'].includes(location.pathname)) return;
+
+  const id = 'G-EXMBEBXCEX';
+  const clave = 'fnd-utmach:estadisticas:v1';
+  const dias = 90;
+  const vigencia = dias * 86400;
+  const bloqueo = 'ga-disable-' + id;
+  const pie = document.querySelector('footer .wrap');
+  if (!pie || document.getElementById('fnd-privacidad')) return;
+  let activa = false;
+  let instalada = false;
+  let caducidad;
+  let iniciado = false;
+  let terminado = false;
+  window[bloqueo] = true;
+
+  // La preferencia se guarda en el navegador y se puede cambiar en el pie de página.
+  const css = document.createElement('style');
+  css.textContent = `
+    #fnd-privacidad{background:#f2f6fc;color:#081f42;border-block:1px solid #dae2ec}
+    #fnd-privacidad .wrap{display:flex;align-items:center;justify-content:space-between;gap:1.3rem;padding-block:.9rem}
+    #fnd-privacidad p{font-size:.93rem;line-height:1.45;max-width:56rem}
+    #fnd-privacidad a,#fnd-ajustes{text-decoration:underline;text-underline-offset:3px}
+    #fnd-privacidad .decidir{display:flex;gap:.65rem;flex-shrink:0}
+    #fnd-privacidad button{font-weight:700;font-size:.94rem;border:1px solid #081f42;color:#081f42;background:white;min-height:44px;padding:.55rem 1.1rem;border-radius:.65rem;flex:1}
+    #fnd-privacidad button:hover,#fnd-privacidad button:focus-visible{background:#ffce22}
+    #fnd-ajustes{color:#fff;font-size:.9rem;min-height:44px}
+    footer #fnd-privacidad{margin-top:.7rem;border-radius:.75rem}
+    footer #fnd-privacidad .wrap{width:calc(100% - 2rem)}
+    @media(max-width:850px){#fnd-privacidad .wrap{display:block}#fnd-privacidad p{font-size:.87rem}
+      #fnd-privacidad .decidir{margin-top:.75rem;max-width:23rem}#fnd-privacidad button{padding:.48rem .65rem}}
+  `;
+  document.head.append(css);
+  const panel = document.createElement('aside');
+  panel.id = 'fnd-privacidad';
+  panel.setAttribute('aria-label', 'Estadísticas opcionales');
+  panel.hidden = true;
+  panel.innerHTML = `<div class="wrap">
+    <p><strong>¿Nos ayudas a mejorar el portal?</strong> Con tu permiso, Google Analytics usa cookies para contar visitas y saber qué secciones y enlaces consultas. No enviamos tus respuestas ni el resultado del test. Puedes cambiar tu decisión al pie de la página.
+    <a href="https://policies.google.com/technologies/partner-sites?hl=es" target="_blank" rel="noopener noreferrer">Cómo usa Google los datos</a></p>
+    <div class="decidir"><button type="button" data-si>Aceptar</button><button type="button" data-no>Rechazar</button></div>
+  </div>`;
+  document.querySelector('header').after(panel);
+  const ajustes = document.createElement('button');
+  ajustes.type = 'button';
+  ajustes.id = 'fnd-ajustes';
+  ajustes.setAttribute('aria-controls', panel.id);
+  pie.append(ajustes);
+
+  function leer() {
+    try {
+      const valor = JSON.parse(localStorage.getItem(clave));
+      if (typeof valor?.permitir === 'boolean' && Number.isFinite(valor.hasta) &&
+          valor.hasta > Date.now()) return valor;
+    } catch { /* El navegador puede impedir el almacenamiento. */ }
+    return null;
+  }
+
+  // Solo se transmiten nombres de eventos definidos aquí. No se leen los valores del test.
+  function gtag() { window.dataLayer.push(arguments); }
+  function contar(nombre) {
+    if (activa) gtag('event', nombre, {send_to: id});
+  }
+
+  function instalar() {
+    window.dataLayer = window.dataLayer || [];
+    const opciones = {
+      allow_google_signals: false, allow_ad_personalization_signals: false,
+      cookie_domain: 'none', cookie_path: '/fnd-utmach/', cookie_prefix: 'fnd',
+      cookie_expires: vigencia, cookie_update: false, cookie_flags: 'SameSite=Lax;Secure',
+      page_location: base, page_referrer: '', page_title: 'Finanzas y Negocios Digitales | UTMACH'
+    };
+    // Conservar el origen y solo las etiquetas de campaña previstas, sin rutas ni texto libre.
+    try {
+      const origen = new URL(document.referrer);
+      if (['https:', 'http:'].includes(origen.protocol)) opciones.page_referrer = origen.origin + '/';
+    } catch { /* Acceso directo. */ }
+    const parametros = new URLSearchParams(location.search);
+    const etiquetas = {
+      source: ['whatsapp', 'facebook', 'instagram', 'tiktok', 'utmach', 'qr', 'correo', 'youtube'],
+      medium: ['social', 'mensajeria', 'referral', 'email', 'qr', 'organic', 'chat'],
+      campaign: ['admisiones', 'admisiones_fnd', 'fnd', 'fnd_utmach']
+    };
+    for (const [tipo, permitidos] of Object.entries(etiquetas)) {
+      const codigo = parametros.get('utm_' + tipo)?.toLowerCase();
+      if (permitidos.includes(codigo)) opciones[tipo === 'campaign' ? 'campaign_name' : 'campaign_' + tipo] = codigo;
+    }
+    gtag('consent', 'default', {
+      analytics_storage: 'granted', ad_storage: 'denied',
+      ad_user_data: 'denied', ad_personalization: 'denied'
+    });
+    gtag('js', new Date());
+    gtag('config', id, opciones);
+    const etiqueta = document.createElement('script');
+    etiqueta.async = true;
+    etiqueta.referrerPolicy = 'no-referrer';
+    etiqueta.src = 'https://www.googletagmanager.com/gtag/js?id=' + id;
+    document.head.append(etiqueta);
+  }
+
+  // Una sección cuenta una vez por carga si permanece visible durante al menos 1,2 s.
+  const vistas = new Set();
+  const pendientes = new Map();
+  const secciones = ['carrera', 'areas', 'test', 'preguntas', 'postular'];
+  const encabezado = document.querySelector('header');
+  function visible(elemento) {
+    if (!activa || document.hidden || document.querySelector('dialog[open]')) return false;
+    const r = elemento.getBoundingClientRect();
+    const alto = encabezado.offsetHeight;
+    const parte = Math.min(innerHeight, r.bottom) - Math.max(alto, r.top);
+    return parte > 0 && parte >= .35 * Math.min(r.height, innerHeight - alto);
+  }
+  function revisar() {
+    for (const nombre of secciones) {
+      if (vistas.has(nombre)) continue;
+      const seccion = document.getElementById(nombre);
+      if (!seccion || !visible(seccion)) {
+        clearTimeout(pendientes.get(nombre));
+        pendientes.delete(nombre);
+      } else if (!pendientes.has(nombre)) {
+        pendientes.set(nombre, setTimeout(() => {
+          pendientes.delete(nombre);
+          if (!visible(seccion)) return;
+          vistas.add(nombre);
+          contar('seccion_' + nombre);
+        }, 1200));
+      }
+    }
+  }
+
+  function registrarInteracciones() {
+    window.addEventListener('scroll', revisar, {passive:true});
+    window.addEventListener('resize', revisar);
+    document.addEventListener('visibilitychange', revisar);
+    const observador = new MutationObserver(revisar);
+    document.querySelectorAll('dialog').forEach(d => observador.observe(d, {attributes:true, attributeFilter:['open']}));
+    const enlaces = [
+      ['a.nav-cta', 'clic_como_postular'],
+      ['.hero a[href="#test"]', 'clic_hacer_test'],
+      ['[data-plan]', 'plan_estudios'],
+      ['#plan a[href$=".pdf"]', 'clic_malla_pdf'],
+      ['a[href="https://admision.utmachala.edu.ec/"]', 'clic_admision_utmach'],
+      ['a[href="https://admision.educacion.gob.ec/"]', 'clic_registro_nacional'],
+      ['a.guide', 'clic_manual_admision'],
+      ['a.contact', 'clic_correo_carrera'],
+      ['a.faculty', 'clic_facultad'],
+      ['[data-share]', 'ficha_whatsapp'],
+      ['#copiar', 'clic_copiar_ficha']
+    ];
+    document.addEventListener('click', e => {
+      if (!activa) return;
+      const boton = e.target.closest('button, a');
+      if (!boton) return;
+      const area = boton.dataset.area;
+      if (boton.closest('#tarjetas') && ['finanzas','fintech','negocios','datos'].includes(area)) {
+        contar('area_' + area);
+      } else if (boton.closest('#plan') && /^[0-7]$/.test(boton.dataset.period)) {
+        contar('semestre_' + (Number(boton.dataset.period) + 1));
+      } else {
+        const enlace = enlaces.find(([selector]) => boton.matches(selector));
+        if (enlace) contar(enlace[1]);
+      }
+    });
+    const temas = ['modalidad', 'presencialidad', 'duracion_titulo', 'materias', 'test', 'fechas_requisitos'];
+    document.querySelectorAll('#preguntas details').forEach((item, i) => {
+      item.addEventListener('toggle', () => {
+        if (item.open && temas[i]) contar('faq_' + temas[i]);
+        revisar();
+      });
+    });
+
+    const test = document.getElementById('cuestionario');
+
+    test.addEventListener('change', e => {
+      if (!activa || iniciado || !e.target.closest('.options')) return;
+      iniciado = true;
+      contar('test_inicio');
+    });
+    test.addEventListener('click', e => {
+      if (e.target.closest('.restart')) iniciado = terminado = false;
+    }, true);
+    new MutationObserver(() => {
+      if (activa && iniciado && !terminado && test.querySelector('.recommendation')) {
+        terminado = true;
+        contar('test_fin');
+      }
+      revisar();
+    }).observe(test, {childList:true});
+  }
+
+  function aplicar(eleccion) {
+    clearTimeout(caducidad);
+    const privada = navigator.globalPrivacyControl === true;
+    activa = !privada && eleccion?.permitir === true;
+    window[bloqueo] = !activa;
+    panel.hidden = privada || !!eleccion;
+    ajustes.setAttribute('aria-expanded', String(!panel.hidden));
+    ajustes.textContent = privada ? 'Estadísticas desactivadas por tu navegador' :
+      'Preferencias de estadísticas' + (eleccion ? (activa ? ' · Activas' : ' · Desactivadas') : '');
+    ajustes.disabled = privada;
+    if (activa && !instalada) {
+      instalada = true;
+      instalar();
+      registrarInteracciones();
+    } else if (!activa) {
+      iniciado = terminado = false;
+      // Eliminar solo las cookies de esta carrera, incluso si el permiso caducó.
+      try {
+        for (const parte of document.cookie.split(';')) {
+          const nombre = parte.trim().split('=')[0];
+          if (/^fnd_+ga(?:_|$)/.test(nombre)) {
+            document.cookie = nombre + '=; Max-Age=0; Path=/fnd-utmach/; Secure; SameSite=Lax';
+          }
+        }
+      } catch { /* Almacenamiento bloqueado. */ }
+    }
+    if (eleccion) {
+      const comprobar = () => {
+        const restante = eleccion.hasta - Date.now();
+        if (restante <= 0) aplicar(null);
+        else caducidad = setTimeout(comprobar, Math.min(restante, 86400000));
+      };
+      comprobar();
+    }
+    revisar();
+  }
+
+  ajustes.addEventListener('click', () => {
+    pie.append(panel);
+    panel.hidden = false;
+    ajustes.setAttribute('aria-expanded', 'true');
+    panel.querySelector('button').focus();
+  });
+  panel.addEventListener('click', e => {
+    if (!e.target.matches('button')) return;
+    const eleccion = {permitir:e.target.hasAttribute('data-si'), hasta:Date.now() + vigencia * 1000};
+    try { localStorage.setItem(clave, JSON.stringify(eleccion)); } catch { /* Solo esta visita. */ }
+    aplicar(eleccion);
+    if (pie.contains(panel)) ajustes.focus();
+  });
+  window.addEventListener('storage', e => {
+    if (e.key === clave || e.key === null) aplicar(leer());
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) aplicar(leer()); });
+  aplicar(leer());
+})();
